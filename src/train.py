@@ -1,6 +1,15 @@
+# Imports
 import torch
 import torch.nn as nn
 
+from pathlib import Path
+from sklearn.metrics import accuracy_score
+
+from .data.dataset import create_dataloaders
+from .models.lstm import ASLClassifier
+from .evaluate import collect_predictions
+
+import argparse
 
 def train_one_epoch(
     model,
@@ -86,3 +95,75 @@ def train_model(
         )
 
     return model, training_losses, device
+
+def main():
+
+    parser = argparse.ArgumentParser()
+
+    parser.add_argument(
+        "--checkpoint",
+        type=str,
+        default="experiment_lstm.pth"
+    )
+
+    args = parser.parse_args()
+
+    # Setting up paths
+    project_root = Path(__file__).resolve().parents[1]
+    metadata_path = project_root / "data" / "preprocessed" / "metadata.csv"
+    landmark_dir = project_root / "data" / "preprocessed" / "landmarks"
+    checkpoint_dir = project_root / "results" / "checkpoints"
+
+    checkpoint_dir.mkdir(parents=True, exist_ok=True)   # ensures checkpoint dir exists
+
+    # handles dataset loading, label encoding, splitting, padding and batching
+    train_loader, val_loader, test_loader, label_to_id, id_to_label = create_dataloaders(
+        metadata_path=metadata_path,
+        landmark_dir=landmark_dir,
+        batch_size=16,
+    )
+
+    # define model configuration
+    model_config = {
+        "input_size": 126,
+        "hidden_size": 128,\
+        "num_classes": len(label_to_id),
+    }
+
+    # instantiate the model
+    model = ASLClassifier(**model_config)
+
+    # Initiate training
+    model, training_losses, device = train_model(
+        model=model,
+        train_loader=train_loader,
+        num_epochs=20,
+        learning_rate=0.001,
+    )
+
+    # evaluate the trained model on the validation set
+    all_labels, all_predictions= collect_predictions(
+        model=model,
+        data_loader=val_loader,
+        device=device,
+    )
+
+    val_accuracy = accuracy_score(all_labels, all_predictions)
+
+    print(f"Validation accuracy: {val_accuracy: .2%}")
+
+    # Save the trained model checkpoint
+    checkpoint_path = checkpoint_dir / args.checkpoint
+
+    torch.save({
+        "model_state_dict": model.state_dict(),
+        "model_config": model_config,
+        "label_to_id": label_to_id,
+        "validation_accuracy": val_accuracy,
+        "training_losses": training_losses,
+    }, checkpoint_path)
+
+    print(f"Checkpoint saved to {checkpoint_path}")
+
+if __name__ == "__main__":
+    main()
