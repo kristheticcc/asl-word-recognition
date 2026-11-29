@@ -106,6 +106,11 @@ def main():
         default="experiment_lstm.pth"
     )
 
+    parser.add_argument(
+        "--normalize",
+        action="store_true"         # if we include --normalize in terminal, args.normalize becomes true
+    )
+
     args = parser.parse_args()
 
     # Setting up paths
@@ -121,6 +126,7 @@ def main():
         metadata_path=metadata_path,
         landmark_dir=landmark_dir,
         batch_size=16,
+        normalize=args.normalize
     )
 
     # define model configuration
@@ -161,6 +167,7 @@ def main():
         "label_to_id": label_to_id,
         "validation_accuracy": val_accuracy,
         "training_losses": training_losses,
+        "normalize": args.normalize,
     }, checkpoint_path)
 
     print(f"Checkpoint saved to {checkpoint_path}")

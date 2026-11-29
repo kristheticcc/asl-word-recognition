@@ -7,6 +7,44 @@ from torch.nn.utils.rnn import pad_sequence
 from torch.utils.data import DataLoader, Dataset
 
 
+# Normalization function
+def normalize_landmarks(landmarks):
+    landmarks = landmarks.copy()
+
+    # Identify hand slots containing detected landmarks
+    hand_presence = np.any(landmarks != 0, axis=(2, 3))
+
+    # Handle sequences with no detected hands
+    if not hand_presence.any():
+        return landmarks
+
+    # extract wrist coordinates from detected hands
+    wrists = landmarks[:, :, 0, :][hand_presence]
+
+    # calculate a shared reference position: for position within the video
+    center = wrists.mean(axis = 0)
+
+    # extract middle finger MCP coordinates: for differences in hand size / camera distance
+    middle_mcp = landmarks[:, :, 9, :][hand_presence]
+
+    # calculate wrist-to-middle-MCP distances
+    hand_sizes = np.linalg.norm(
+        middle_mcp - center,
+        axis=1
+    )
+
+    # calculate a shared reference scale
+    scale = np.median(hand_sizes)
+
+    # prevent division by zero
+    scale = max(scale, 1e-6)
+
+    # normalize detected hand landmarks
+    landmarks[hand_presence] = (landmarks[hand_presence] - center) / scale
+
+    return landmarks
+
+
 class ASLDataset(Dataset):
     """
     Loads landmark sequences and their corresponding ASL word labels.
@@ -17,6 +55,7 @@ class ASLDataset(Dataset):
         metadata: pd.DataFrame,
         landmark_dir: Path,
         label_to_id: dict[str, int],
+        normalize=False
     ):
         # Reset indexes so dataset indexes start from zero.
         self.metadata = metadata.reset_index(drop=True)
@@ -26,6 +65,9 @@ class ASLDataset(Dataset):
 
         # Mapping from ASL words to numeric labels.
         self.label_to_id = label_to_id
+
+        # Normalizing parameter, on or off
+        self.normalize = normalize
 
     def __len__(self):
         """Return the number of videos in this dataset split."""
@@ -50,6 +92,10 @@ class ASLDataset(Dataset):
         # Load the landmark sequence.
         # Original shape: (frames, 2, 21, 3)
         landmarks = np.load(landmark_path)
+
+        # Normalize the landmarks if normalization=True is provided
+        if self.normalize:
+            landmarks = normalize_landmarks(landmarks)
 
         # Flatten each frame:
         # 2 hands × 21 landmarks × 3 coordinates = 126 features.
@@ -102,6 +148,7 @@ def create_dataloaders(
     metadata_path: Path,
     landmark_dir: Path,
     batch_size: int = 16,
+    normalize=False
 ):
     """
     Create train, validation, and test DataLoaders.
@@ -141,18 +188,21 @@ def create_dataloaders(
         train_metadata,
         landmark_dir,
         label_to_id,
+        normalize=normalize
     )
 
     val_dataset = ASLDataset(
         val_metadata,
         landmark_dir,
         label_to_id,
+        normalize=normalize
     )
 
     test_dataset = ASLDataset(
         test_metadata,
         landmark_dir,
         label_to_id,
+        normalize=normalize
     )
 
     # Create DataLoaders.

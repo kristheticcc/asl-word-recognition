@@ -1,4 +1,6 @@
+# Imports
 from pathlib import Path
+import argparse
 
 import torch
 from sklearn.metrics import (
@@ -46,6 +48,18 @@ def collect_predictions(model, data_loader, device):
 
 
 def main():
+
+    # making checkpoint configurable
+    parser = argparse.ArgumentParser()
+
+    parser.add_argument(
+        "--checkpoint",
+        type=str,
+        default="baseline_lstm.pth"
+    )
+
+    args = parser.parse_args()
+
     # Find the project root directory.
     project_root = Path(__file__).resolve().parents[1]
 
@@ -69,12 +83,18 @@ def main():
         project_root
         / "results"
         / "checkpoints"
-        / "baseline_lstm.pth"
+        / args.checkpoint
     )
 
     # Select CPU or Apple MPS.
     device = get_device()
     print("Using device:", device)
+
+    # Load the saved checkpoint onto the CPU first.
+    checkpoint = torch.load(
+        checkpoint_path,
+        map_location="cpu",
+    )
 
     # Create the DataLoaders and label mappings.
     (
@@ -87,13 +107,9 @@ def main():
         metadata_path=metadata_path,
         landmark_dir=landmark_dir,
         batch_size=16,
+        normalize=checkpoint.get("normalize", False)
     )
 
-    # Load the saved checkpoint onto the CPU first.
-    checkpoint = torch.load(
-        checkpoint_path,
-        map_location="cpu",
-    )
 
     # Get the model settings saved in the checkpoint.
     model_config = checkpoint["model_config"]
