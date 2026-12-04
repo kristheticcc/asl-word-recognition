@@ -179,6 +179,7 @@ def main():
     parser.add_argument("--hidden-size", type=int, default=128)
     parser.add_argument("--learning-rate", type=float, default=0.001)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--bidirectional", action="store_true")
 
     args = parser.parse_args()
 
@@ -206,6 +207,7 @@ def main():
         "input_size": 126,
         "hidden_size": args.hidden_size,
         "num_classes": len(label_to_id),
+        "bidirectional": args.bidirectional,
     }
 
     # instantiate the model
