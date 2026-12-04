@@ -11,6 +11,8 @@ from .evaluate import collect_predictions
 
 import argparse
 
+from copy import deepcopy
+
 def train_one_epoch(
     model,
     train_loader,
@@ -42,15 +44,42 @@ def train_one_epoch(
         loss.backward()
         optimizer.step()
 
-        total_loss += loss.item()
+        total_loss += loss.item() * labels.size(0)
 
     # Return the average loss for this epoch.
-    return total_loss / len(train_loader)
+    return total_loss / len(train_loader.dataset)
 
+
+# Validation function, calculate both validation loss and accuracy
+def validate_one_epoch(model, val_loader, criterion, device):
+
+    model.eval()
+
+    total_loss = 0.0
+    correct = 0
+    total = 0
+
+    with torch.no_grad():
+        for videos, lengths, labels in val_loader:
+            videos = videos.to(device)
+            labels = labels.to(device)
+
+            outputs = model(videos, lengths)
+            loss = criterion(outputs, labels)
+
+            total_loss += loss.item() * labels.size(0)
+
+            predictions = outputs.argmax(dim=1)
+
+            correct += (predictions == labels).sum().item()
+            total += labels.size(0)
+
+    return total_loss / total, correct / total
 
 def train_model(
     model,
     train_loader,
+    val_loader,
     num_epochs=20,
     learning_rate=0.001,
 ):
@@ -77,6 +106,13 @@ def train_model(
     )
 
     training_losses = []
+    validation_losses = []
+    validation_accuracies = []
+
+    # best model variables initialization
+    best_val_accuracy = -1.0
+    best_model_state = None
+    best_epoch = 0
 
     for epoch in range(num_epochs):
         average_loss = train_one_epoch(
@@ -89,12 +125,39 @@ def train_model(
 
         training_losses.append(average_loss)
 
-        print(
-            f"Epoch [{epoch + 1}/{num_epochs}] "
-            f"Loss: {average_loss:.4f}"
+        val_loss, val_accuracy = validate_one_epoch(
+            model=model,
+            val_loader=val_loader,
+            criterion=criterion,
+            device=device,
         )
 
-    return model, training_losses, device
+        validation_losses.append(val_loss)
+        validation_accuracies.append(val_accuracy)
+
+        if val_accuracy > best_val_accuracy:
+            best_val_accuracy = val_accuracy
+            best_model_state = deepcopy(model.state_dict())
+            best_epoch = epoch + 1
+
+        print(
+            f"Epoch [{epoch + 1}/{num_epochs}] "
+            f"Train loss: {average_loss:.4f} | "
+            f"Val Loss: {val_loss:.4f} | "
+            f"Val Accuracy: {val_accuracy:.2%}"
+        )
+
+    model.load_state_dict(best_model_state)
+
+    print(f"Best Epoch: {best_epoch} | "
+          f"Best Validation Accuracy: {best_val_accuracy:.2%}"
+          )
+
+    return (model,
+            training_losses,
+            validation_losses,
+            validation_accuracies, device)
+
 
 def main():
 
@@ -111,7 +174,16 @@ def main():
         action="store_true"         # if we include --normalize in terminal, args.normalize becomes true
     )
 
+    # Configuration of hyperparameters
+    parser.add_argument("--epochs", type=int, default=20)
+    parser.add_argument("--hidden-size", type=int, default=128)
+    parser.add_argument("--learning-rate", type=float, default=0.001)
+    parser.add_argument("--seed", type=int, default=42)
+
     args = parser.parse_args()
+
+    # setting the seed
+    torch.manual_seed(args.seed)
 
     # Setting up paths
     project_root = Path(__file__).resolve().parents[1]
@@ -132,7 +204,7 @@ def main():
     # define model configuration
     model_config = {
         "input_size": 126,
-        "hidden_size": 128,\
+        "hidden_size": args.hidden_size,
         "num_classes": len(label_to_id),
     }
 
@@ -140,11 +212,12 @@ def main():
     model = ASLClassifier(**model_config)
 
     # Initiate training
-    model, training_losses, device = train_model(
+    model, training_losses, validation_losses, validation_accuracies, device = train_model(
         model=model,
         train_loader=train_loader,
-        num_epochs=20,
-        learning_rate=0.001,
+        val_loader=val_loader,
+        num_epochs=args.epochs,
+        learning_rate=args.learning_rate,
     )
 
     # evaluate the trained model on the validation set
@@ -161,6 +234,7 @@ def main():
     # Save the trained model checkpoint
     checkpoint_path = checkpoint_dir / args.checkpoint
 
+    # Save the model
     torch.save({
         "model_state_dict": model.state_dict(),
         "model_config": model_config,
@@ -168,6 +242,8 @@ def main():
         "validation_accuracy": val_accuracy,
         "training_losses": training_losses,
         "normalize": args.normalize,
+        "validation_losses": validation_losses,
+        "validation_accuracies": validation_accuracies,
     }, checkpoint_path)
 
     print(f"Checkpoint saved to {checkpoint_path}")
