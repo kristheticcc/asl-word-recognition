@@ -58,6 +58,13 @@ def main():
         default="baseline_lstm.pth"
     )
 
+    parser.add_argument(
+        "--split",
+        type=str,
+        choices=["val", "test"],
+        default="val",
+    )
+
     args = parser.parse_args()
 
     # Find the project root directory.
@@ -135,10 +142,12 @@ def main():
             "the checkpoint label mapping."
         )
 
-    # Evaluate on the validation set to match the notebook.
+    # select the dataset split for evaluation
+    data_loader = val_loader if args.split == "val" else test_loader
+
     all_labels, all_predictions = collect_predictions(
         model=model,
-        data_loader=val_loader,
+        data_loader=data_loader,
         device=device,
     )
 
@@ -150,16 +159,13 @@ def main():
         for class_id in class_ids
     ]
 
-    # Calculate validation accuracy.
-    validation_accuracy = accuracy_score(
+    # Calculate accuracy for the selected split
+    accuracy = accuracy_score(
         all_labels,
         all_predictions,
     )
 
-    print(
-        f"Validation accuracy: "
-        f"{validation_accuracy * 100:.2f}%"
-    )
+    print(f"{args.split.upper()} accuracy: {accuracy:.2%}")
 
     # Display the confusion matrix.
     confusion = confusion_matrix(
@@ -190,7 +196,7 @@ def main():
 
     if saved_accuracy is not None:
         print(
-            "Checkpoint accuracy: "
+            "Checkpoint validation accuracy: "
             f"{saved_accuracy * 100:.2f}%"
         )
 
