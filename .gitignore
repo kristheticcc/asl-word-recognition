@@ -103,7 +103,6 @@ data/processed/*
 !data/processed/vocabulary_26.txt
 
 # Generated results
-results/figures/*
 !results/figures/.gitkeep
 
 results/metrics/*
